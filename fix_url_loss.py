@@ -7,6 +7,7 @@
 通过有道云 API 验证并重新转换。
 """
 
+import argparse
 import json
 import logging
 import os
@@ -29,7 +30,6 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
-VAULT_YOUDAO_DIR = "/Users/cuip/develop/obsidian-note/50 Raw/youdao"
 MAX_DEPTH = 8
 
 
@@ -44,10 +44,10 @@ def optimize_name(name: str) -> str:
     return name
 
 
-def scan_suspect_files():
+def scan_suspect_files(vault_dir: str):
     """扫描 vault 找出疑似 URL 丢失的文件"""
     suspects = []
-    for root, dirs, files in os.walk(VAULT_YOUDAO_DIR):
+    for root, dirs, files in os.walk(vault_dir):
         # 跳过隐藏目录
         dirs[:] = [d for d in dirs if not d.startswith('.')]
         for fname in files:
@@ -62,8 +62,8 @@ def scan_suspect_files():
                     content = f.read()
                 if 'http' in content.lower() or 'attachments' in content.lower():
                     continue
-                # 计算相对路径（相对于 VAULT_YOUDAO_DIR）
-                rel_path = os.path.relpath(fpath, VAULT_YOUDAO_DIR)
+                # 计算相对路径（相对于 vault_dir）
+                rel_path = os.path.relpath(fpath, vault_dir)
                 suspects.append({
                     'path': fpath,
                     'rel_path': rel_path,
@@ -156,7 +156,25 @@ def convert_json_content_to_md(raw_content: bytes) -> str:
 
 
 def main():
+    parser = argparse.ArgumentParser(description='修复有道云笔记 URL 丢失问题')
+    parser.add_argument(
+        '--dir',
+        default=os.getenv('LOCAL_DIR'),
+        metavar='PATH',
+        help='笔记目录路径（默认读取 .env 中的 LOCAL_DIR）',
+    )
+    args = parser.parse_args()
+    vault_dir = args.dir
+
+    if not vault_dir:
+        logger.error('错误：请通过 --dir 参数或 .env 中的 LOCAL_DIR 指定笔记目录')
+        sys.exit(1)
+    if not os.path.isdir(vault_dir):
+        logger.error(f'错误：目录不存在: {vault_dir}')
+        sys.exit(1)
+
     logger.info("=== 有道云笔记 URL 丢失修复工具 ===")
+    logger.info(f"处理目录: {vault_dir}")
 
     # 1. 登录
     api = YoudaoNoteApi()
@@ -183,7 +201,7 @@ def main():
 
     # 4. 扫描 vault 疑似文件
     logger.info("扫描 vault 疑似 URL 丢失文件...")
-    suspects = scan_suspect_files()
+    suspects = scan_suspect_files(vault_dir)
     logger.info(f"找到 {len(suspects)} 个疑似文件")
 
     # 5. 逐一验证并修复
